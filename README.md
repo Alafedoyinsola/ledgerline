@@ -10,7 +10,7 @@ Ledgerline puts that notebook on Gno.land:
 - The **customer** confirms or disputes every entry from their own wallet. Disputed entries stop counting until the trader fixes them.
 - Every confirmed repayment adds to a **credit history** that follows the customer to any shop, a first financial record for people who have none.
 
-Live on the Gno.land testnet (onyx-1): https://latest.testnets.gno.land/r/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg/ledgerline
+Live on the Gno.land testnet (onyx-1): https://latest.testnets.gno.land/r/g1mwd23k6r67y8lzespg544ftng537d3qgsu6mh8/ledgerline
 
 ## How it works
 
