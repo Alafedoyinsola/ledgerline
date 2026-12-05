@@ -45,7 +45,13 @@ If it fails with "out of gas" or "insufficient fee", raise `-gas-wanted` / `-gas
 
 ## 4. Seed the demo shop
 
-Easiest from the browser: on the realm page, click the action links (**open a shop**, **add a customer**, **record a credit**) and sign with Adena as the Trader. Use the Customer account for **confirm** and **dispute**. Suggested data:
+Quickest: run the script from the repo root. It signs every trader step with the `trader` key, and gnokey asks for its password on each one:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\seed.ps1
+```
+
+Or from the browser: on the realm page, click the action links (**open a shop**, **add a customer**, **record a credit**) and sign with Adena as the Trader. Use the Customer account for **confirm** and **dispute**. Suggested data:
 
 | Step | Account | Function | Arguments |
 |---|---|---|---|
