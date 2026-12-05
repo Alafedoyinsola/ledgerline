@@ -33,7 +33,8 @@ If it shows a different address, the trader is not account #0 in Adena. Add `-in
 
 ## 3. Deploy
 
-Run from the `realm` folder of the repo (`git clone https://github.com/Alafedoyinsola/ledgerline; cd ledgerlineealm`):
+Run from the `realm` folder of the repo (`git clone https://github.com/Alafedoyinsola/ledgerline; cd ledgerline
+ealm`):
 
 ```powershell
 & "$env:USERPROFILE\go\bin\gnokey.exe" maketx addpkg -pkgpath "gno.land/r/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg/ledgerline" -pkgdir . -gas-fee 1000000ugnot -gas-wanted 80000000 -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 trader
