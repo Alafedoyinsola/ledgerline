@@ -1,0 +1,72 @@
+# Ledgerline
+
+**An on-chain credit book for market traders, one both the trader and the customer can trust.**
+
+Across Africa, small traders sell on credit every day: a bag of rice now, pay on Friday. The record is a paper notebook. When it gets lost, or the customer remembers a smaller number, the trader loses the money, and the customer who always pays has nothing to show for it.
+
+Ledgerline puts that notebook on Gno.land:
+
+- The **trader** records each credit ("Mama Ngozi took 3 bags of rice, ₦45,000") and each payment.
+- The **customer** confirms or disputes every entry from their own wallet. Disputed entries stop counting until the trader fixes them.
+- Every confirmed repayment adds to a **credit history** that follows the customer to any shop, a first financial record for people who have none.
+
+Live on the Gno.land testnet: `https://latest.testnets.gno.land/r/<ADDRESS>/ledgerline` *(fill in after deploying)*
+
+## How it works
+
+| Who | Action | Function |
+|---|---|---|
+| Trader | Open a credit book | `OpenShop(name, currency)` |
+| Trader | Add a customer (wallet optional) | `AddCustomer(handle, name, wallet)` |
+| Trader | Link a customer's wallet later | `LinkWallet(handle, wallet)` |
+| Trader | Goods taken on credit | `RecordCredit(handle, amount, note)` |
+| Trader | Money paid back | `RecordPayment(handle, amount, note)` |
+| Trader | Withdraw a mistake | `CancelEntry(id)` |
+| Customer | Agree with an entry | `ConfirmEntry(id)` |
+| Customer | Disagree, with a reason | `DisputeEntry(id, reason)` |
+
+Read-only, for other realms or `vm/qeval`: `Balance(shop, handle)` and `CreditHistory(wallet)`.
+
+### Pages (rendered by gnoweb)
+
+- `:` home: what Ledgerline is, live totals, every shop
+- `:shop/<address>` a trader's book, customers sorted by who owes most, latest entries
+- `:shop/<address>/<handle>` one customer's statement
+- `:wallet/<address>` a customer's credit history across all shops
+
+Every page has action links (`$help&func=...`) that open gnoweb's transaction form with the right arguments filled in, so the whole app works from a browser with the Adena wallet. No separate frontend is needed.
+
+## Rules the realm enforces
+
+- The caller's address **is** the shop (`cur.Previous().Address()`), so only a trader can write to their own book.
+- Only the wallet linked to a customer can confirm or dispute that customer's entries. The trader can't confirm for them.
+- A wallet is linked once, and a shop can't be its own customer.
+- A payment can't be more than the customer owes. Amounts must be positive.
+- Disputed and cancelled entries are excluded from balances. Cancelled entries can't be confirmed.
+- All user text (names, notes, reasons) goes through `p/nt/markdown/sanitize` before rendering, so it can't inject markdown.
+- Every state change emits an event (`CreditRecorded`, `PaymentRecorded`, `EntryConfirmed`, `EntryDisputed`, `EntryCancelled`, `ShopOpened`, `CustomerAdded`, `WalletLinked`) for indexers.
+
+## Run it locally
+
+Needs Go 1.25+ and the Gno tools (`gno`, `gnodev`, `gnokey`).
+
+```sh
+cd realm
+gno test -v .        # run the test suite
+gnodev .             # local chain + gnoweb at http://localhost:8888
+```
+
+## Deploy to the testnet
+
+See [DEPLOY.md](DEPLOY.md).
+
+## Roadmap
+
+- **Voice front end:** traders call a phone number and say "Mama Ngozi paid five thousand". An AI voice agent records it in Ledgerline. No smartphone or data needed.
+- Payment reminders to customers with overdue balances.
+- Settle debts in GNOT or stablecoins directly through the realm.
+- Let other realms (lenders, savings groups) read `CreditHistory` to offer credit to customers with a good record.
+
+## License
+
+MIT
