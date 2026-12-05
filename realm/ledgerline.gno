@@ -53,10 +53,10 @@ type Entry struct {
 }
 
 type Customer struct {
-	Handle   string
-	Name     string
-	Wallet   address // empty until linked
-	Entries  []uint64
+	Handle  string
+	Name    string
+	Wallet  address // empty until linked
+	Entries []uint64
 }
 
 type Shop struct {
@@ -117,6 +117,9 @@ func AddCustomer(cur realm, handle, name, wallet string) {
 		panic("customer already exists")
 	}
 	c := &Customer{Handle: handle, Name: mustText("name", name, maxNameLen)}
+	if wallet != "" {
+		checkWallet(shop, wallet) // validate before any state changes
+	}
 	shop.Customers.Set(handle, c)
 	if wallet != "" {
 		linkWallet(shop, c, wallet)
@@ -316,7 +319,7 @@ func record(owner address, handle string, kind EntryKind, amount int64, note str
 	return id
 }
 
-func linkWallet(shop *Shop, c *Customer, wallet string) {
+func checkWallet(shop *Shop, wallet string) address {
 	w := address(wallet)
 	if !w.IsValid() {
 		panic("invalid wallet address")
@@ -324,6 +327,11 @@ func linkWallet(shop *Shop, c *Customer, wallet string) {
 	if w == shop.Owner {
 		panic("a shop cannot be its own customer")
 	}
+	return w
+}
+
+func linkWallet(shop *Shop, c *Customer, wallet string) {
+	w := checkWallet(shop, wallet)
 	c.Wallet = w
 	links, ok := wallets.Get(w.String()).(*avl.Tree)
 	if !ok || links == nil {

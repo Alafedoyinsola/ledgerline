@@ -56,6 +56,8 @@ gno test -v .        # run the test suite
 gnodev .             # local chain + gnoweb at http://localhost:8888
 ```
 
+On native Windows, `gno` can't yet download dependencies (it builds paths with `\`). Use WSL, or copy `realm/` into a Gno checkout at `examples/gno.land/r/dev/ledgerline` and run `gno test` and `gnodev` from there.
+
 ## Deploy to the testnet
 
 See [DEPLOY.md](DEPLOY.md).

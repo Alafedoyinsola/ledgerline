@@ -31,8 +31,8 @@ func TestCreditAndPaymentFlow(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(ngozi))
 	ConfirmEntry(cross(cur), id1)
 	ConfirmEntry(cross(cur), id3)
-	uassert.Equal(t, Confirmed, getEntry(id1).Status)
-	uassert.Equal(t, Pending, getEntry(id2).Status)
+	uassert.Equal(t, int(Confirmed), int(getEntry(id1).Status))
+	uassert.Equal(t, int(Pending), int(getEntry(id2).Status))
 
 	h := CreditHistory(ngozi)
 	uassert.Equal(t, 1, h.Shops)
@@ -68,7 +68,11 @@ func TestDisputeAndCancel(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(bayo))
 	uassert.AbortsWithMessage(t, cur, "entry was cancelled", func() { ConfirmEntry(cross(cur), id) })
 	ConfirmEntry(cross(cur), fixed)
-	uassert.Equal(t, 1, CreditHistory(bayo).Disputed)
+	// the dispute was settled by cancelling, so it no longer counts against bayo
+	h := CreditHistory(bayo)
+	uassert.Equal(t, 0, h.Disputed)
+	uassert.Equal(t, 1, h.Confirmed)
+	uassert.Equal(t, int64(60000), h.Borrowed)
 }
 
 func TestAccessControl(cur realm, t *testing.T) {
@@ -100,7 +104,7 @@ func TestAccessControl(cur realm, t *testing.T) {
 
 	testing.SetRealm(testing.NewUserRealm(cust))
 	ConfirmEntry(cross(cur), id)
-	uassert.Equal(t, Confirmed, getEntry(id).Status)
+	uassert.Equal(t, int(Confirmed), int(getEntry(id).Status))
 }
 
 func TestValidation(cur realm, t *testing.T) {
