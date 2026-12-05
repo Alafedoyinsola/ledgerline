@@ -1,72 +1,66 @@
 # Deploying Ledgerline to the Gno.land testnet
 
-Check the current testnet chain ID first at https://docs.gno.land/resources/gnoland-networks (it was `onyx-1` in December 2026).
+- Testnet: **onyx-1**, RPC `https://rpc.latest.testnets.gno.land:443`
+- Package path: `gno.land/r/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg/ledgerline`
+- Trader: `g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg`
+- Customer: `g1mwd23k6r67y8lzespg544ftng537d3qgsu6mh8`
 
-## 1. Create a key (you do this; keep the 24 words private)
+The commands below are PowerShell. `gnokey` is at `$env:USERPROFILE\go\bin\gnokey.exe`.
 
-```sh
-gnokey add trader
-gnokey list            # copy your g1... address
+## 1. Fund the trader
+
+Paste the trader address into https://faucet.gno.land (testnet). Check it arrived:
+
+```powershell
+& "$env:USERPROFILE\go\bin\gnokey.exe" query bank/balances/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg -remote https://rpc.latest.testnets.gno.land:443
 ```
 
-Make a second key to play the customer in the demo:
+## 2. Put the trader key into gnokey
 
-```sh
-gnokey add customer
+Package paths must match the signer's address, so deploy from the Trader account. In Adena, open Settings and reveal the recovery phrase. Then, **in your own terminal** (never paste the phrase into a chat):
+
+```powershell
+& "$env:USERPROFILE\go\bin\gnokey.exe" add trader -recover
 ```
 
-## 2. Get test GNOT
+It asks for a password, then the phrase. Check that the address matches `g1p8cu...wzg`:
 
-Paste each address into https://faucet.gno.land and pick the testnet. Check the balance:
-
-```sh
-gnokey query bank/balances/<TRADER_ADDRESS> -remote https://rpc.latest.testnets.gno.land:443
+```powershell
+& "$env:USERPROFILE\go\bin\gnokey.exe" list
 ```
 
-## 3. Set the package path
+If it shows a different address, the trader is not account #0 in Adena. Add `-index 1` (or the right number) to the `add` command.
 
-Packages must live under your own address. Edit `realm/gnomod.toml`:
+## 3. Deploy
 
-```toml
-module = "gno.land/r/<TRADER_ADDRESS>/ledgerline"
-gno = "0.9"
+Run from the `realm` folder of the repo (`git clone https://github.com/Alafedoyinsola/ledgerline; cd ledgerlineealm`):
+
+```powershell
+& "$env:USERPROFILE\go\bin\gnokey.exe" maketx addpkg -pkgpath "gno.land/r/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg/ledgerline" -pkgdir . -gas-fee 1000000ugnot -gas-wanted 80000000 -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 trader
 ```
 
-## 4. Deploy
+Then open: https://latest.testnets.gno.land/r/g1p8cuzh6waxj28793qrpd8xmqmznut4m5vvywzg/ledgerline
 
-```sh
-cd realm
-gnokey maketx addpkg \
-  -pkgpath "gno.land/r/<TRADER_ADDRESS>/ledgerline" \
-  -pkgdir . \
-  -gas-fee 10000000ugnot -gas-wanted 50000000 \
-  -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443 \
-  trader
-```
+If it fails with "out of gas" or "insufficient fee", raise `-gas-wanted` / `-gas-fee`.
 
-Open `https://latest.testnets.gno.land/r/<TRADER_ADDRESS>/ledgerline`.
+## 4. Seed the demo shop
 
-## 5. Seed demo data
+Easiest from the browser: on the realm page, click the action links (**open a shop**, **add a customer**, **record a credit**) and sign with Adena as the Trader. Use the Customer account for **confirm** and **dispute**. Suggested data:
 
-```sh
-R="gno.land/r/<TRADER_ADDRESS>/ledgerline"
-NET="-gas-fee 1000000ugnot -gas-wanted 10000000 -chainid onyx-1 -remote https://rpc.latest.testnets.gno.land:443"
+| Step | Account | Function | Arguments |
+|---|---|---|---|
+| 1 | Trader | OpenShop | `Ada Provisions, Oyingbo Market`, `NGN` |
+| 2 | Trader | AddCustomer | `mama-ngozi`, `Mama Ngozi`, `g1mwd23k6r67y8lzespg544ftng537d3qgsu6mh8` |
+| 3 | Trader | AddCustomer | `tunde`, `Tunde (okada rider)`, *(empty)* |
+| 4 | Trader | RecordCredit | `mama-ngozi`, `45000`, `3 bags of rice` |
+| 5 | Trader | RecordCredit | `mama-ngozi`, `12000`, `groundnut oil` |
+| 6 | Trader | RecordCredit | `tunde`, `3500`, `bread and tea` |
+| 7 | Trader | RecordPayment | `mama-ngozi`, `20000`, `part payment` |
+| 8 | Customer | ConfirmEntry | `1` |
+| 9 | Customer | DisputeEntry | `2`, `It was 10k, not 12k` |
 
-gnokey maketx call -pkgpath $R -func OpenShop -args "Ada Provisions, Oyingbo Market" -args NGN $NET trader
-gnokey maketx call -pkgpath $R -func AddCustomer -args mama-ngozi -args "Mama Ngozi" -args <CUSTOMER_ADDRESS> $NET trader
-gnokey maketx call -pkgpath $R -func AddCustomer -args tunde -args "Tunde (okada)" -args "" $NET trader
-gnokey maketx call -pkgpath $R -func RecordCredit -args mama-ngozi -args 45000 -args "3 bags of rice" $NET trader
-gnokey maketx call -pkgpath $R -func RecordCredit -args mama-ngozi -args 12000 -args "groundnut oil" $NET trader
-gnokey maketx call -pkgpath $R -func RecordCredit -args tunde -args 3500 -args "bread and tea" $NET trader
-gnokey maketx call -pkgpath $R -func RecordPayment -args mama-ngozi -args 20000 -args "part payment" $NET trader
+Leave a step or two (such as 8 and 9) to do live in the demo video.
 
-# as the customer: entry ids are shown on the shop page
-gnokey maketx call -pkgpath $R -func ConfirmEntry -args 1 $NET customer
-gnokey maketx call -pkgpath $R -func DisputeEntry -args 2 -args "It was 10k, not 12k" $NET customer
-```
+## 5. Submit on DoraHacks
 
-If a transaction fails with "insufficient fees" or "out of gas", raise `-gas-fee` / `-gas-wanted`.
-
-## 6. Submit on DoraHacks
-
-https://dorahacks.io/hackathon/gnome-tavern. You need the testnet link, the public GitHub repo, this README, a demo video and a short description. Deadline: **18 Dec 2026, 01:00 UTC**.
+https://dorahacks.io/hackathon/gnome-tavern → **Submit Build**. You need the testnet link, https://github.com/Alafedoyinsola/ledgerline, a demo video (script in DEMO.md) and a short description. Deadline: **18 Dec 2026, 01:00 UTC**.
