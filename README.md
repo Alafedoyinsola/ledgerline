@@ -10,7 +10,10 @@ Ledgerline puts that notebook on Gno.land:
 - The **customer** confirms or disputes every entry from their own wallet. Disputed entries stop counting until the trader fixes them.
 - Every confirmed repayment adds to a **credit history** that follows the customer to any shop, a first financial record for people who have none.
 
-Live on the Gno.land testnet (onyx-1): https://latest.testnets.gno.land/r/g1mwd23k6r67y8lzespg544ftng537d3qgsu6mh8/ledgerline
+Live on the Gno.land testnet (onyx-1):
+
+- **v2** (clerks, used by the [OjaLine](https://github.com/Alafedoyinsola/ojaline) phone line): https://latest.testnets.gno.land/r/g1purdlspz8uz6k9pmrqxwpdjgmxalfcuqfye6f9/ledgerline
+- v1 (original release): https://latest.testnets.gno.land/r/g1mwd23k6r67y8lzespg544ftng537d3qgsu6mh8/ledgerline
 
 ## How it works
 
@@ -22,10 +25,18 @@ Live on the Gno.land testnet (onyx-1): https://latest.testnets.gno.land/r/g1mwd2
 | Trader | Goods taken on credit | `RecordCredit(handle, amount, note)` |
 | Trader | Money paid back | `RecordPayment(handle, amount, note)` |
 | Trader | Withdraw a mistake | `CancelEntry(id)` |
+| Trader | Let a clerk record for the shop (max 5) | `AuthorizeClerk(addr)` |
+| Trader | Take a clerk's rights away | `RevokeClerk(addr)` |
+| Clerk | Add a customer for the shop | `ClerkAddCustomer(shop, handle, name)` |
+| Clerk | Record a credit or payment for the shop | `ClerkRecordCredit(shop, handle, amount, note)`, `ClerkRecordPayment(...)` |
 | Customer | Agree with an entry | `ConfirmEntry(id)` |
 | Customer | Disagree, with a reason | `DisputeEntry(id, reason)` |
 
-Read-only, for other realms or `vm/qeval`: `Balance(shop, handle)` and `CreditHistory(wallet)`.
+Read-only, for other realms or `vm/qeval`: `Balance(shop, handle)`, `CreditHistory(wallet)`, `IsClerk(shop, addr)`, and the line formats agents read: `ShopInfo(shop)`, `CustomerList(shop)`, `RecentEntries(shop, n)`.
+
+### Clerks (v2)
+
+A trader can authorize a **clerk**, such as the OjaLine phone line, to record credits and payments in their book. A clerk can only add customers and record entries for shops that authorized it. It can't cancel, confirm or dispute, it can't be a customer, and the trader can revoke it at any time. Every entry a clerk writes is marked "via clerk" on the page and in its events.
 
 ### Pages (rendered by gnoweb)
 
@@ -64,7 +75,7 @@ See [DEPLOY.md](DEPLOY.md).
 
 ## Roadmap
 
-- **Voice front end:** traders call a phone number and say "Mama Ngozi paid five thousand". An AI voice agent records it in Ledgerline. No smartphone or data needed.
+- **Voice front end:** [OjaLine](https://github.com/Alafedoyinsola/ojaline), in progress. Traders call a phone number and say "Mama Ngozi paid five thousand", and an AI voice agent records it in Ledgerline through the clerk feature. No smartphone or data needed.
 - Payment reminders to customers with overdue balances.
 - Settle debts in GNOT or stablecoins directly through the realm.
 - Let other realms (lenders, savings groups) read `CreditHistory` to offer credit to customers with a good record.

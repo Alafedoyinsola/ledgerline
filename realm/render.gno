@@ -99,6 +99,15 @@ func renderShop(res *mux.ResponseWriter, req *mux.Request) {
 	var b strings.Builder
 	b.WriteString("# " + sanitize.InlineText(s.Name) + "\n\n")
 	b.WriteString("Owner " + sanitize.InlineCode(s.Owner.String()) + " · open since " + s.Opened.Format("2 Jan 2006") + " · [all shops](" + base() + ")\n\n")
+	if s.Clerks.Size() > 0 {
+		var cl []string
+		s.Clerks.Iterate("", "", func(k string, _ any) bool {
+			cl = append(cl, sanitize.InlineCode(k)+" ([revoke]("+txlink.Call("RevokeClerk", "clerk", k)+"))")
+			return false
+		})
+		b.WriteString("Clerks: " + strings.Join(cl, ", ") + " · ")
+	}
+	b.WriteString("[Authorize a clerk](" + txlink.Call("AuthorizeClerk") + "), such as the OjaLine phone line, to record for you.\n\n")
 
 	type row struct {
 		c *Customer
@@ -240,7 +249,11 @@ func writeEntries(b *strings.Builder, s *Shop, ids []uint64, limit int, showCust
 		if showCustomer {
 			line += e.Customer + " | "
 		}
-		line += kind + " | " + money(s.Currency, e.Amount) + " | " + sanitize.InlineText(e.Note) + " | " + statusLabel(e) + " |\n"
+		note := sanitize.InlineText(e.Note)
+		if e.Via != "" {
+			note += " _(via clerk " + shortAddr(e.Via) + ")_"
+		}
+		line += kind + " | " + money(s.Currency, e.Amount) + " | " + note + " | " + statusLabel(e) + " |\n"
 		b.WriteString(line)
 	}
 }
@@ -258,6 +271,14 @@ func statusLabel(e *Entry) string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func shortAddr(a address) string {
+	s := a.String()
+	if len(s) <= 12 {
+		return s
+	}
+	return s[:6] + "…" + s[len(s)-4:]
+}
 
 // money formats 45000 as "₦45,000".
 func money(currency string, n int64) string {

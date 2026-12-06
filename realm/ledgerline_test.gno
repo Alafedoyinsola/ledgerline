@@ -169,3 +169,104 @@ func TestMoney(t *testing.T) {
 	uassert.Equal(t, "KSh 1,200", money("KES", 1200))
 	uassert.Equal(t, "USD 12", money("USD", 12))
 }
+
+func TestClerk(cur realm, t *testing.T) {
+	trader := testutils.TestAddress("clerk-trader")
+	clerk := testutils.TestAddress("clerk-phone")
+	cust := testutils.TestAddress("clerk-cust")
+	other := testutils.TestAddress("clerk-other-shop")
+
+	testing.SetRealm(testing.NewUserRealm(trader))
+	OpenShop(cross(cur), "Ada Provisions", "NGN")
+	AddCustomer(cross(cur), "ngozi", "Mama Ngozi", cust.String())
+
+	// Not a clerk yet.
+	testing.SetRealm(testing.NewUserRealm(clerk))
+	uassert.AbortsWithMessage(t, cur, "not a clerk for this shop", func() {
+		ClerkRecordCredit(cross(cur), trader.String(), "ngozi", 5000, "rice")
+	})
+
+	testing.SetRealm(testing.NewUserRealm(trader))
+	AuthorizeClerk(cross(cur), clerk.String())
+	uassert.True(t, IsClerk(trader, clerk))
+	uassert.AbortsWithMessage(t, cur, "already a clerk", func() {
+		AuthorizeClerk(cross(cur), clerk.String())
+	})
+	uassert.AbortsWithMessage(t, cur, "a shop cannot be its own clerk", func() {
+		AuthorizeClerk(cross(cur), trader.String())
+	})
+	uassert.AbortsWithMessage(t, cur, "a customer's wallet cannot be a clerk", func() {
+		AuthorizeClerk(cross(cur), cust.String())
+	})
+	uassert.AbortsWithMessage(t, cur, "a clerk cannot be a customer", func() {
+		AddCustomer(cross(cur), "phone", "Phone", clerk.String())
+	})
+
+	// The clerk records for the shop, and the entries say so.
+	testing.SetRealm(testing.NewUserRealm(clerk))
+	id := ClerkRecordCredit(cross(cur), trader.String(), "ngozi", 45000, "3 bags of rice")
+	ClerkRecordPayment(cross(cur), trader.String(), "ngozi", 5000, "paid on the phone")
+	ClerkAddCustomer(cross(cur), trader.String(), "tunde", "Tunde")
+	ClerkRecordCredit(cross(cur), trader.String(), "tunde", 3500, "bread")
+	uassert.Equal(t, int64(40000), Balance(trader, "ngozi"))
+	uassert.Equal(t, int64(3500), Balance(trader, "tunde"))
+	e := getEntry(id)
+	uassert.Equal(t, trader, e.Shop)
+	uassert.Equal(t, clerk, e.Via)
+
+	// A clerk can do nothing else.
+	uassert.AbortsWithMessage(t, cur, "only the shop can cancel its entries", func() {
+		CancelEntry(cross(cur), id)
+	})
+	uassert.AbortsWithMessage(t, cur, "only the customer's linked wallet can do this", func() {
+		ConfirmEntry(cross(cur), id)
+	})
+	uassert.AbortsWithMessage(t, cur, "payment is more than the customer owes", func() {
+		ClerkRecordPayment(cross(cur), trader.String(), "tunde", 9999, "")
+	})
+
+	// The customer still confirms entries a clerk wrote.
+	testing.SetRealm(testing.NewUserRealm(cust))
+	ConfirmEntry(cross(cur), id)
+	uassert.Equal(t, int(Confirmed), int(getEntry(id).Status))
+
+	// Clerk rights are per shop.
+	testing.SetRealm(testing.NewUserRealm(other))
+	OpenShop(cross(cur), "Other Shop", "NGN")
+	AddCustomer(cross(cur), "x", "X", "")
+	testing.SetRealm(testing.NewUserRealm(clerk))
+	uassert.AbortsWithMessage(t, cur, "not a clerk for this shop", func() {
+		ClerkRecordCredit(cross(cur), other.String(), "x", 100, "")
+	})
+
+	// Revoked clerks are locked out.
+	testing.SetRealm(testing.NewUserRealm(trader))
+	out := Render("shop/" + trader.String())
+	uassert.True(t, strings.Contains(out, "via clerk"))
+	uassert.True(t, strings.Contains(out, "Clerks: "))
+	RevokeClerk(cross(cur), clerk.String())
+	uassert.False(t, IsClerk(trader, clerk))
+	uassert.AbortsWithMessage(t, cur, "not a clerk", func() {
+		RevokeClerk(cross(cur), clerk.String())
+	})
+	testing.SetRealm(testing.NewUserRealm(clerk))
+	uassert.AbortsWithMessage(t, cur, "not a clerk for this shop", func() {
+		ClerkRecordCredit(cross(cur), trader.String(), "ngozi", 100, "")
+	})
+}
+
+func TestAgentReads(cur realm, t *testing.T) {
+	trader := testutils.TestAddress("reads-trader")
+	testing.SetRealm(testing.NewUserRealm(trader))
+	OpenShop(cross(cur), "Iya Ruka Foods", "NGN")
+	AddCustomer(cross(cur), "tunde", "Tunde\tthe rider", "")
+	AddCustomer(cross(cur), "bose", "Iya Bose", "")
+	RecordCredit(cross(cur), "tunde", 3500, "bread\nand tea")
+	c := RecordCredit(cross(cur), "bose", 18000, "sugar")
+	p := RecordPayment(cross(cur), "bose", 8000, "")
+
+	uassert.Equal(t, "Iya Ruka Foods\tNGN", ShopInfo(trader))
+	uassert.Equal(t, "bose\tIya Bose\t10000\t8000\t2\ntunde\tTunde the rider\t3500\t0\t1\n", CustomerList(trader))
+	uassert.Equal(t, idStr(p)+"\tbose\tpayment\t8000\tpending\t\n"+idStr(c)+"\tbose\tcredit\t18000\tpending\tsugar\n", RecentEntries(trader, 2))
+	uassert.Equal(t, "", ShopInfo(testutils.TestAddress("reads-nobody")))
+}

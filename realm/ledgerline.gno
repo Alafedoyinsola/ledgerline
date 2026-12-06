@@ -38,6 +38,7 @@ const (
 	maxNoteLen   = 140
 	maxHandleLen = 32
 	maxAmount    = int64(1_000_000_000_000)
+	maxClerks    = 5
 )
 
 type Entry struct {
@@ -50,6 +51,7 @@ type Entry struct {
 	Status   Status
 	Reason   string // dispute reason
 	At       time.Time
+	Via      address // clerk that recorded it; empty if the shop did
 }
 
 type Customer struct {
@@ -66,6 +68,7 @@ type Shop struct {
 	Opened    time.Time
 	Customers *avl.Tree // handle -> *Customer
 	Entries   []uint64
+	Clerks    *avl.Tree // clerk address -> true
 }
 
 var (
@@ -98,6 +101,7 @@ func OpenShop(cur realm, name, currency string) {
 		Currency:  currency,
 		Opened:    time.Now(),
 		Customers: avl.NewTree(),
+		Clerks:    avl.NewTree(),
 	})
 	chain.Emit("ShopOpened", "shop", owner.String(), "name", name)
 }
@@ -111,7 +115,10 @@ func RenameShop(cur realm, name string) {
 // AddCustomer adds someone to the caller's book. handle is a short id such
 // as "mama-ngozi"; wallet may be empty and linked later.
 func AddCustomer(cur realm, handle, name, wallet string) {
-	shop := mustShop(cur.Previous().Address())
+	addCustomer(mustShop(cur.Previous().Address()), handle, name, wallet)
+}
+
+func addCustomer(shop *Shop, handle, name, wallet string) {
 	handle = mustHandle(handle)
 	if shop.Customers.Has(handle) {
 		panic("customer already exists")
@@ -140,12 +147,12 @@ func LinkWallet(cur realm, handle, wallet string) {
 // RecordCredit notes that a customer took goods worth amount on credit.
 // It returns the new entry id.
 func RecordCredit(cur realm, handle string, amount int64, note string) uint64 {
-	return record(cur.Previous().Address(), handle, Credit, amount, note)
+	return record(cur.Previous().Address(), "", handle, Credit, amount, note)
 }
 
 // RecordPayment notes that a customer paid back amount.
 func RecordPayment(cur realm, handle string, amount int64, note string) uint64 {
-	return record(cur.Previous().Address(), handle, Payment, amount, note)
+	return record(cur.Previous().Address(), "", handle, Payment, amount, note)
 }
 
 // CancelEntry withdraws a mistaken entry. Only the shop that wrote it can.
@@ -159,6 +166,73 @@ func CancelEntry(cur realm, id uint64) {
 	}
 	e.Status = Cancelled
 	chain.Emit("EntryCancelled", "id", idStr(id))
+}
+
+// ---------------------------------------------------------------------------
+// Clerks. A shop can let another address keep its book for it, such as the
+// OjaLine phone agent that records what a trader says on a call. A clerk can
+// add customers and record credits and payments, and nothing else: it cannot
+// link wallets, cancel entries, or confirm or dispute for a customer. Every
+// entry a clerk writes carries its address, and the shop can revoke it at
+// any time.
+
+// AuthorizeClerk lets clerk record entries in the caller's shop.
+func AuthorizeClerk(cur realm, clerk string) {
+	shop := mustShop(cur.Previous().Address())
+	c := address(clerk)
+	if !c.IsValid() {
+		panic("invalid clerk address")
+	}
+	if c == shop.Owner {
+		panic("a shop cannot be its own clerk")
+	}
+	if shop.Clerks.Has(c.String()) {
+		panic("already a clerk")
+	}
+	if shop.Clerks.Size() >= maxClerks {
+		panic("too many clerks; revoke one first")
+	}
+	if isCustomerWallet(shop, c) {
+		panic("a customer's wallet cannot be a clerk")
+	}
+	shop.Clerks.Set(c.String(), true)
+	chain.Emit("ClerkAuthorized", "shop", shop.Owner.String(), "clerk", c.String())
+}
+
+// RevokeClerk stops clerk from recording in the caller's shop.
+func RevokeClerk(cur realm, clerk string) {
+	shop := mustShop(cur.Previous().Address())
+	if _, removed := shop.Clerks.Remove(clerk); !removed {
+		panic("not a clerk")
+	}
+	chain.Emit("ClerkRevoked", "shop", shop.Owner.String(), "clerk", clerk)
+}
+
+// ClerkAddCustomer adds a customer to shop on its behalf. Wallets can only
+// be linked by the shop itself.
+func ClerkAddCustomer(cur realm, shop, handle, name string) {
+	s := mustClerkShop(shop, cur.Previous().Address())
+	addCustomer(s, handle, name, "")
+}
+
+// ClerkRecordCredit records a credit in shop on its behalf.
+func ClerkRecordCredit(cur realm, shop, handle string, amount int64, note string) uint64 {
+	clerk := cur.Previous().Address()
+	s := mustClerkShop(shop, clerk)
+	return record(s.Owner, clerk, handle, Credit, amount, note)
+}
+
+// ClerkRecordPayment records a payment in shop on its behalf.
+func ClerkRecordPayment(cur realm, shop, handle string, amount int64, note string) uint64 {
+	clerk := cur.Previous().Address()
+	s := mustClerkShop(shop, clerk)
+	return record(s.Owner, clerk, handle, Payment, amount, note)
+}
+
+// IsClerk reports whether clerk may record in shop's book.
+func IsClerk(shop, clerk address) bool {
+	s := getShop(shop)
+	return s != nil && s.Clerks.Has(clerk.String())
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +271,75 @@ func Balance(shop address, handle string) int64 {
 		return 0
 	}
 	return customerTotals(v).Owed
+}
+
+// ShopInfo returns "name<TAB>currency" for shop, or "" if it has none.
+// Meant for agents such as OjaLine, through vm/qeval.
+func ShopInfo(shop address) string {
+	s := getShop(shop)
+	if s == nil {
+		return ""
+	}
+	return oneLine(s.Name) + "\t" + s.Currency
+}
+
+// CustomerList returns one line per customer of shop:
+// "handle<TAB>name<TAB>owed<TAB>repaid<TAB>pending".
+func CustomerList(shop address) string {
+	s := getShop(shop)
+	if s == nil {
+		return ""
+	}
+	out := ""
+	s.Customers.Iterate("", "", func(_ string, v any) bool {
+		c := v.(*Customer)
+		t := customerTotals(c)
+		out += c.Handle + "\t" + oneLine(c.Name) + "\t" + strconv.FormatInt(t.Owed, 10) + "\t" +
+			strconv.FormatInt(t.Repaid, 10) + "\t" + strconv.Itoa(t.Pending) + "\n"
+		return false
+	})
+	return out
+}
+
+// RecentEntries returns shop's last n entries, newest first, one per line:
+// "id<TAB>customer<TAB>credit|payment<TAB>amount<TAB>status<TAB>note".
+func RecentEntries(shop address, n int) string {
+	s := getShop(shop)
+	if s == nil {
+		return ""
+	}
+	out := ""
+	for i := len(s.Entries) - 1; i >= 0 && n > 0; i-- {
+		e := getEntry(s.Entries[i])
+		kind := "credit"
+		if e.Kind == Payment {
+			kind = "payment"
+		}
+		status := "pending"
+		switch e.Status {
+		case Confirmed:
+			status = "confirmed"
+		case Disputed:
+			status = "disputed"
+		case Cancelled:
+			status = "cancelled"
+		}
+		out += idStr(e.ID) + "\t" + e.Customer + "\t" + kind + "\t" + strconv.FormatInt(e.Amount, 10) + "\t" +
+			status + "\t" + oneLine(e.Note) + "\n"
+		n--
+	}
+	return out
+}
+
+// oneLine keeps tabs and newlines out of the line formats above.
+func oneLine(s string) string {
+	b := []byte(s)
+	for i := range b {
+		if b[i] == '\t' || b[i] == '\n' || b[i] == '\r' {
+			b[i] = ' '
+		}
+	}
+	return string(b)
 }
 
 // History summarizes a wallet's record across every shop that links it.
@@ -277,7 +420,7 @@ func customerTotals(c *Customer) totals {
 	return t
 }
 
-func record(owner address, handle string, kind EntryKind, amount int64, note string) uint64 {
+func record(owner, via address, handle string, kind EntryKind, amount int64, note string) uint64 {
 	shop := mustShop(owner)
 	c := mustCustomer(shop, handle)
 	if amount <= 0 || amount > maxAmount {
@@ -303,6 +446,7 @@ func record(owner address, handle string, kind EntryKind, amount int64, note str
 		Note:     note,
 		Status:   Pending,
 		At:       time.Now(),
+		Via:      via,
 	})
 	c.Entries = append(c.Entries, id)
 	shop.Entries = append(shop.Entries, id)
@@ -315,6 +459,7 @@ func record(owner address, handle string, kind EntryKind, amount int64, note str
 		"shop", owner.String(),
 		"customer", c.Handle,
 		"amount", strconv.FormatInt(amount, 10),
+		"via", via.String(),
 	)
 	return id
 }
@@ -326,6 +471,9 @@ func checkWallet(shop *Shop, wallet string) address {
 	}
 	if w == shop.Owner {
 		panic("a shop cannot be its own customer")
+	}
+	if shop.Clerks.Has(w.String()) {
+		panic("a clerk cannot be a customer")
 	}
 	return w
 }
@@ -340,6 +488,28 @@ func linkWallet(shop *Shop, c *Customer, wallet string) {
 	}
 	links.Set(shop.Owner.String()+"/"+c.Handle, true)
 	chain.Emit("WalletLinked", "shop", shop.Owner.String(), "customer", c.Handle, "wallet", w.String())
+}
+
+func mustClerkShop(shop string, clerk address) *Shop {
+	s := mustShop(address(shop))
+	if !s.Clerks.Has(clerk.String()) {
+		panic("not a clerk for this shop")
+	}
+	return s
+}
+
+func isCustomerWallet(shop *Shop, w address) bool {
+	links, ok := wallets.Get(w.String()).(*avl.Tree)
+	if !ok || links == nil {
+		return false
+	}
+	prefix := shop.Owner.String() + "/"
+	found := false
+	links.Iterate(prefix, "", func(key string, _ any) bool {
+		found = len(key) > len(prefix) && key[:len(prefix)] == prefix
+		return true // only the first key at or after prefix matters
+	})
+	return found
 }
 
 func mustCustomerEntry(caller address, id uint64) *Entry {
